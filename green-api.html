@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>GREEN-API</title>
+<style>
+  body { font-family: sans-serif; margin: 16px; }
+  .row { display: flex; gap: 20px; align-items: flex-start; }
+  .col { flex: 1; min-width: 0; }
+  fieldset { margin-bottom: 12px; }
+  label { display: block; margin-bottom: 6px; }
+  input, textarea { width: 100%; box-sizing: border-box; font-family: inherit; }
+  textarea { resize: vertical; }
+  button { margin-top: 6px; }
+  small { color: #666; }
+  #output { width: 100%; height: 560px; box-sizing: border-box; font-family: monospace; white-space: pre; }
+  @media (max-width: 700px) { .row { flex-direction: column; } }
+</style>
+</head>
+<body>
+
+<h2>GREEN-API</h2>
+
+<div class="row">
+  <div class="col">
+
+    <fieldset>
+      <legend>Параметры инстанса</legend>
+      <label>apiUrl<input type="text" id="apiUrl" placeholder="https://api.green-api.com"></label>
+      <label>idInstance<input type="text" id="idInstance"></label>
+      <label>ApiTokenInstance<input type="text" id="apiTokenInstance"></label>
+      <button id="btnGetSettings">getSettings</button>
+      <button id="btnGetStateInstance">getStateInstance</button>
+    </fieldset>
+
+    <fieldset>
+      <legend>sendMessage</legend>
+      <label>chatId<input type="text" id="msgChatId" placeholder="10000000"></label>
+      <small><Telegram ID (число)></small>
+      <label style="margin-top:8px">Сообщение<textarea id="msgText" rows="3"></textarea></label>
+      <button id="btnSendMessage">sendMessage</button>
+    </fieldset>
+
+    <fieldset>
+      <legend>sendFileByUrl</legend>
+      <label>chatId<input type="text" id="fileChatId" placeholder="10000000"></label>
+      <label>URL файла<input type="text" id="fileUrl"></label>
+      <button id="btnSendFileByUrl">sendFileByUrl</button>
+    </fieldset>
+
+  </div>
+
+  <div class="col">
+    <label for="output">Ответ:</label>
+    <textarea id="output" readonly></textarea>
+  </div>
+</div>
+
+<script>
+(() => {
+  const DEFAULT_API_URL = 'https://api.green-api.com';
+
+  const $ = (id) => document.getElementById(id);
+  const els = {
+    apiUrl: $('apiUrl'),
+    idInstance: $('idInstance'),
+    apiTokenInstance: $('apiTokenInstance'),
+    msgChatId: $('msgChatId'),
+    msgText: $('msgText'),
+    fileChatId: $('fileChatId'),
+    fileUrl: $('fileUrl'),
+    output: $('output'),
+    btnGetSettings: $('btnGetSettings'),
+    btnGetStateInstance: $('btnGetStateInstance'),
+    btnSendMessage: $('btnSendMessage'),
+    btnSendFileByUrl: $('btnSendFileByUrl')
+  };
+
+  const buttons = [els.btnGetSettings, els.btnGetStateInstance, els.btnSendMessage, els.btnSendFileByUrl];
+
+  const getApiBase = () => (els.apiUrl.value.trim().replace(/\/+$/, '') || DEFAULT_API_URL);
+
+  const buildUrl = (method) => {
+    const id = encodeURIComponent(els.idInstance.value.trim());
+    const token = encodeURIComponent(els.apiTokenInstance.value.trim());
+    return `${getApiBase()}/waInstance${id}/${method}/${token}`;
+  };
+
+  const fileNameFromUrl = (url) => {
+    try { return new URL(url).pathname.split('/').filter(Boolean).pop() || 'file'; }
+    catch { return 'file'; }
+  };
+
+  const requireCreds = () => {
+    if (!els.idInstance.value.trim() || !els.apiTokenInstance.value.trim()) {
+      els.output.value = 'idInstance и ApiTokenInstance обязательны';
+      return false;
+    }
+    return true;
+  };
+
+  const callApi = async (method, opts = {}) => {
+    if (!requireCreds()) return;
+    buttons.forEach(b => b.disabled = true);
+    els.output.value = `${method}: загрузка...`;
+
+    const init = {
+      method: opts.method || 'GET',
+      headers: { 'Content-Type': 'application/json' }
+    };
+    if (opts.body) init.body = JSON.stringify(opts.body);
+
+    try {
+      const res = await fetch(buildUrl(method), init);
+      const text = await res.text();
+      let data;
+      try { data = JSON.parse(text); } catch { data = text; }
+      const body = typeof data === 'string' ? data : JSON.stringify(data, null, 2);
+      els.output.value = `${method} = HTTP ${res.status}\n\n${body}`;
+    } catch (err) {
+      els.output.value = `${method} = ERROR\n\n${err.message || String(err)}`;
+    } finally {
+      buttons.forEach(b => b.disabled = false);
+    }
+  };
+
+  els.btnGetSettings.addEventListener('click', () => callApi('getSettings'));
+  els.btnGetStateInstance.addEventListener('click', () => callApi('getStateInstance'));
+
+  els.btnSendMessage.addEventListener('click', () => {
+    const chatId = els.msgChatId.value.trim();
+    const message = els.msgText.value;
+    if (!chatId || !message) { els.output.value = 'Нужны chatId и текст сообщения'; return; }
+    callApi('sendMessage', { method: 'POST', body: { chatId, message } });
+  });
+
+  els.btnSendFileByUrl.addEventListener('click', () => {
+    const chatId = els.fileChatId.value.trim();
+    const urlFile = els.fileUrl.value.trim();
+    if (!chatId || !urlFile) { els.output.value = 'Нужны chatId и URL файла'; return; }
+    callApi('sendFileByUrl', {
+      method: 'POST',
+      body: { chatId, urlFile, fileName: fileNameFromUrl(urlFile) }
+    });
+  });
+})();
+</script>
+
+</body>
+</html>
